@@ -1,0 +1,22 @@
+[package]
+name = "yacht"
+version = "0.1.0"
+edition = "2024"
+description = "Clipboard history that works in the TTY, framebuffer apps and Wayland"
+
+[dependencies]
+clap = { version = "4.6.8", features = ["derive"] }
+dirs = "7.0.0"
+# Bundled SQLite and no git deps, so Nix needs no outputHashes
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+zstd = "0.14.5"
+blake3 = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# yacht-pick [--set]
+set -euo pipefail
+
+if [ "${1:-}" != "--preview" ]; then
+	YACHT_PICK_TMODE=memory
+	export YACHT_PICK_TMODE
+fi
+
+# fzf calls us back for the preview pane
+if [ "${1:-}" = "--preview" ]; then
+	id=$2
+	cols=${FZF_PREVIEW_COLUMNS:-60}
+	lines=${FZF_PREVIEW_LINES:-20}
+	mime=$(yacht paste "$id" --mime)
+	case "$mime" in
+		image/*)
+			yacht paste "$id" | kitten icat --clear \
+				--transfer-mode="${YACHT_PICK_TMODE:-memory}" \
+				--place="${cols}x${lines}@0x0"
+			;;
+		*)
+			yacht paste "$id" | head -c 16384
+			;;
+	esac
+	exit 0
+fi
+
+# shellcheck disable=SC2016  # fzf expands {q}, not the shell
+reload='if [ -n {q} ]; then yacht search -n 500 -- {q}; else yacht list -n 500; fi || true'
+
+row=$(yacht list -n 500 | fzf --disabled --delimiter=$'\t' --with-nth=2.. \
+	--prompt='regex> ' --bind "change:reload:$reload" \
+	--preview 'yacht-pick --preview {1}' --preview-window=right,50%,wrap) || exit 130
+
+id=${row%%$'\t'*}
+if [ "${1:-}" = "--set" ]; then
+	yacht set "$id"
+else
+	yacht paste "$id"
+fi
