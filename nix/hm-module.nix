@@ -49,9 +49,9 @@ in
       type = lib.types.bool;
       default = false;
       description = ''
-        Re-exec bare-TTY zsh under `yacht wrap` to tap OSC 52 from the byte
-        stream. Only useful in terminals that dont expose their clipboard some
-        other way.
+        Re-exec bare-TTY zsh under `yacht wrap`. It taps OSC 52 copies from the
+        byte stream and pushes copies made on other TTYs or bcon sessions into
+        this terminal, including ones that log in later.
       '';
     };
     ttyWrapSkipIfSet = lib.mkOption {
@@ -105,7 +105,7 @@ in
     programs.zsh.initContent = lib.mkIf cfg.zshIntegration (
       lib.mkMerge [
         # Runs first so the shell isnt set up twice
-				# Bare TTYs only, since Wayland terminals pass OSC 52 to the compositor, which the watcher sees
+        # Bare TTYs only, since Wayland terminals pass OSC 52 to the compositor, which the watcher sees
         (lib.mkIf cfg.ttyWrap (
           lib.mkBefore ''
             if [[ -o interactive && -t 0 && -t 1 && -z $YACHT_WRAPPED && -z $WAYLAND_DISPLAY && -z $DISPLAY && $TERM != dumb${skipCond} ]]; then

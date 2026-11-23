@@ -19,6 +19,7 @@ macro_rules! warn {
 mod client;
 mod osc52;
 mod proto;
+mod push;
 mod server;
 mod store;
 mod watch;
@@ -73,7 +74,7 @@ enum Cmd {
     },
     #[command(about = "Capture the Wayland clipboard (needs wl-clipboard)")]
     Watch,
-    #[command(about = "Run a program (default $SHELL) on a PTY and capture its OSC 52 copies")]
+    #[command(about = "Run a program (default $SHELL) on a PTY, capture its OSC 52 copies and push other copies into it")]
     Wrap {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         cmd: Vec<String>,
@@ -268,10 +269,10 @@ fn set_clipboard(mime: &str, data: &[u8]) -> Res<()> {
         return Ok(());
     }
     // Without Wayland the daemons newest entry is the clipboard for everything
-    // that talks to yacht, such as yacht paste, the nvim provider and the Qt
-    // bridge. So make this entry the newest. Re-putting identical bytes
-    // dedupes and bumps it. This is the only way to set an image here, since
-    // OSC 52 carries text only
+    // that talks to yacht, such as yacht paste, the nvim provider, the Qt
+    // bridge and wrapped terminals. So make this entry the newest. Re-putting
+    // identical bytes dedupes and bumps it. This is the only way to set an
+    // image here, since OSC 52 carries text only
     client::put(Some(mime.to_string()), "set", data)?;
     if !store::is_text_mime(mime) {
         eprintln!("note: {mime} cant go through OSC 52; it is now the newest yacht entry (yacht paste, nvim and the Qt bridge will use it)");

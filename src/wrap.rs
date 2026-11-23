@@ -1,7 +1,8 @@
 // Runs a program on a new PTY, forwards bytes unchanged and sends OSC 52
-// clipboard writes to the daemon. A terminals own selection copy never
-// appears in the byte stream, so it isnt captured
-use crate::{client, osc52::Tap};
+// clipboard writes to the daemon. Copies made elsewhere are written back into
+// the terminal as OSC 52. A terminals own selection copy never appears in the
+// byte stream, so it isnt captured
+use crate::{client, osc52::Tap, push};
 use std::{
     os::raw::c_int,
     sync::{
@@ -33,6 +34,15 @@ fn write_all(fd: c_int, mut b: &[u8]) -> bool {
         b = &b[n as usize..];
     }
     true
+}
+
+// The bare Linux console has no clipboard to fill. YACHT_PUSH=0 or 1 overrides
+fn push_enabled() -> bool {
+    match std::env::var("YACHT_PUSH").as_deref() {
+        Ok("0") => false,
+        Ok("1") => true,
+        _ => std::env::var("TERM").is_ok_and(|t| t != "linux"),
+    }
 }
 
 fn copy_winsize(from: c_int, to: c_int) {
@@ -83,13 +93,22 @@ pub fn run(mut argv: Vec<String>) -> i32 {
         libc::signal(libc::SIGWINCH, on_winch as *const () as libc::sighandler_t);
     }
 
+    // Unique per wrap so it can skip its own copies when they come back
+    let source = format!("osc52-{}", std::process::id());
+
     // Daemon I/O must never stall the terminal, so it lives on its own thread
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let src = source.clone();
     let worker = thread::spawn(move || {
         for clip in rx {
-            let _ = client::put(None, "osc52", &clip);
+            let _ = client::put(None, &src, &clip);
         }
     });
+
+    let (ptx, prx) = mpsc::channel::<Vec<u8>>();
+    if have_tty && push_enabled() {
+        push::spawn(source, ptx);
+    }
 
     let mut tap = Tap::new();
     let mut buf = vec![0u8; 64 * 1024];
@@ -104,7 +123,7 @@ pub fn run(mut argv: Vec<String>) -> i32 {
             copy_winsize(0, master);
         }
         fds[0].fd = if stdin_open { 0 } else { -1 };
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, 500) };
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, 200) };
         if n < 0 {
             if errno() == libc::EINTR {
                 continue;
@@ -137,6 +156,14 @@ pub fn run(mut argv: Vec<String>) -> i32 {
                 }
             } else if r == 0 || errno() != libc::EINTR {
                 break; // EIO once the child side closes
+            }
+        }
+
+        // Only while the child is quiet, so a pushed copy never lands inside
+        // one of its escape sequences
+        if fds[1].revents == 0 {
+            while let Ok(seq) = prx.try_recv() {
+                let _ = write_all(1, &seq);
             }
         }
     }
