@@ -60,6 +60,12 @@ in
       example = [ "SOME_ENV_VAR" ];
       description = "Don't wrap when any of these environment variables is set (shells that other tools start and must not see re-exec'd).";
     };
+    handoff = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "fbbrowser" ];
+      description = "Any commands that must be run on a real VT. They become zsh functions which run through yacht handoff";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -131,6 +137,13 @@ in
           zvm_after_init_commands+=(yacht-bind-keys)
           zvm_after_lazy_keybindings_commands+=(yacht-bind-keys)
         '')
+        (lib.mkIf (cfg.handoff != [ ]) (
+          lib.mkAfter (
+            lib.concatMapStrings (n: ''
+              ${n}() { ${cfg.package}/bin/yacht handoff -- ${n} "$@"; }
+            '') cfg.handoff
+          )
+        ))
       ]
     );
   };

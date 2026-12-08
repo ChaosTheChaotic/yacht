@@ -74,7 +74,9 @@ enum Cmd {
     },
     #[command(about = "Capture the Wayland clipboard (needs wl-clipboard)")]
     Watch,
-    #[command(about = "Run a program (default $SHELL) on a PTY, capture its OSC 52 copies and push other copies into it")]
+    #[command(
+        about = "Run a program (default $SHELL) on a PTY, capture its OSC 52 copies and push other copies into it"
+    )]
     Wrap {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         cmd: Vec<String>,
@@ -91,7 +93,12 @@ enum Cmd {
         id: Option<i64>,
         #[arg(long, help = "Print the MIME type instead of the data")]
         mime: bool,
-        #[arg(short, long, value_name = "FILE", help = "Write the data to FILE instead of stdout")]
+        #[arg(
+            short,
+            long,
+            value_name = "FILE",
+            help = "Write the data to FILE instead of stdout"
+        )]
         output: Option<PathBuf>,
         #[arg(long, help = "Write non-text data to a terminal anyway")]
         force: bool,
@@ -99,7 +106,9 @@ enum Cmd {
     #[command(
         about = "Make an entry the live clipboard (wl-copy on Wayland; otherwise OSC 52 for text, and always the newest daemon entry)"
     )]
-    Set { id: Option<i64> },
+    Set {
+        id: Option<i64>,
+    },
     #[command(about = "List entries, newest first (TSV: id, pinned, mime, size, preview)")]
     List {
         #[arg(short = 'n', long, default_value_t = 50)]
@@ -121,14 +130,23 @@ enum Cmd {
     },
     #[command(about = "Pick an entry interactively with yacht-pick (needs fzf)")]
     Pick {
-        #[arg(long, help = "Load the choice into the live clipboard instead of printing it")]
+        #[arg(
+            long,
+            help = "Load the choice into the live clipboard instead of printing it"
+        )]
         set: bool,
     },
     #[command(about = "Protect an entry from eviction")]
-    Pin { id: i64 },
-    Unpin { id: i64 },
+    Pin {
+        id: i64,
+    },
+    Unpin {
+        id: i64,
+    },
     #[command(about = "Delete one entry")]
-    Del { id: i64 },
+    Del {
+        id: i64,
+    },
     #[command(about = "Delete everything")]
     Wipe {
         #[arg(long)]
@@ -136,6 +154,13 @@ enum Cmd {
     },
     #[command(about = "Show entry count and compression ratio")]
     Stats,
+    #[command(
+        about = "Run a program on a real terminal under yacht wrap, not on its pty (for programs that must own the VT)"
+    )]
+    Handoff {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        cmd: Vec<String>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -150,11 +175,18 @@ fn main() -> ExitCode {
 
 fn run(cmd: Cmd) -> Res<u8> {
     match cmd {
-        Cmd::Daemon { data_dir, max_entries, max_mib } => {
+        Cmd::Daemon {
+            data_dir,
+            max_entries,
+            max_mib,
+        } => {
             let dir = data_dir
                 .or_else(|| dirs::data_local_dir().map(|d| d.join("yacht")))
                 .ok_or("no local data dir found; pass --data-dir")?;
-            let cfg = store::Config { max_entries, max_bytes: max_mib << 20 };
+            let cfg = store::Config {
+                max_entries,
+                max_bytes: max_mib << 20,
+            };
             let hub = Arc::new(server::Hub::new(store::Store::open(&dir, cfg)?));
             server::serve(hub, &proto::sock_path())?;
         }
@@ -162,7 +194,10 @@ fn run(cmd: Cmd) -> Res<u8> {
         Cmd::Wrap { cmd } => return Ok((wrap::run(cmd) & 0xff) as u8),
         Cmd::Copy { mime, source } => {
             let mut buf = Vec::new();
-            std::io::stdin().lock().take(MAX_ENTRY + 1).read_to_end(&mut buf)?;
+            std::io::stdin()
+                .lock()
+                .take(MAX_ENTRY + 1)
+                .read_to_end(&mut buf)?;
             if buf.len() as u64 > MAX_ENTRY {
                 return Err(format!("input exceeds the {} MiB limit", MAX_ENTRY >> 20).into());
             }
@@ -170,7 +205,12 @@ fn run(cmd: Cmd) -> Res<u8> {
                 client::put(mime, &source, &buf)?;
             }
         }
-        Cmd::Paste { id, mime, output, force } => {
+        Cmd::Paste {
+            id,
+            mime,
+            output,
+            force,
+        } => {
             let (resp, data) = client::call(&Request::Get { id }, &[])?;
             let ty = resp.mime.unwrap_or_default();
             let mut out = std::io::stdout().lock();
@@ -196,12 +236,33 @@ fn run(cmd: Cmd) -> Res<u8> {
             let (resp, data) = client::call(&Request::Get { id }, &[])?;
             set_clipboard(&resp.mime.unwrap_or_default(), &data)?;
         }
-        Cmd::List { limit, offset, pinned } => {
-            let (resp, _) = client::call(&Request::List { limit, offset, pinned }, &[])?;
+        Cmd::List {
+            limit,
+            offset,
+            pinned,
+        } => {
+            let (resp, _) = client::call(
+                &Request::List {
+                    limit,
+                    offset,
+                    pinned,
+                },
+                &[],
+            )?;
             print_items(&resp.items.unwrap_or_default());
         }
-        Cmd::Search { pattern, limit, ignore_case, fixed } => {
-            let req = Request::Search { pattern, limit, icase: ignore_case, literal: fixed };
+        Cmd::Search {
+            pattern,
+            limit,
+            ignore_case,
+            fixed,
+        } => {
+            let req = Request::Search {
+                pattern,
+                limit,
+                icase: ignore_case,
+                literal: fixed,
+            };
             let (resp, _) = client::call(&req, &[])?;
             print_items(&resp.items.unwrap_or_default());
         }
@@ -228,7 +289,11 @@ fn run(cmd: Cmd) -> Res<u8> {
         Cmd::Stats => {
             let (resp, _) = client::call(&Request::Stats, &[])?;
             let s = resp.stats.unwrap_or_default();
-            let ratio = if s.stored_bytes > 0 { s.raw_bytes as f64 / s.stored_bytes as f64 } else { 1.0 };
+            let ratio = if s.stored_bytes > 0 {
+                s.raw_bytes as f64 / s.stored_bytes as f64
+            } else {
+                1.0
+            };
             println!(
                 "{} entries ({} pinned), {} raw -> {} stored ({ratio:.2}x)",
                 s.entries,
@@ -237,6 +302,7 @@ fn run(cmd: Cmd) -> Res<u8> {
                 human(s.stored_bytes)
             );
         }
+        Cmd::Handoff { cmd } => return Ok((wrap::handoff(cmd) & 0xff) as u8)
     }
     Ok(0)
 }
@@ -275,7 +341,9 @@ fn set_clipboard(mime: &str, data: &[u8]) -> Res<()> {
     // image here, since OSC 52 carries text only
     client::put(Some(mime.to_string()), "set", data)?;
     if !store::is_text_mime(mime) {
-        eprintln!("note: {mime} cant go through OSC 52; it is now the newest yacht entry (yacht paste, nvim and the Qt bridge will use it)");
+        eprintln!(
+            "note: {mime} cant go through OSC 52; it is now the newest yacht entry (yacht paste, nvim and the Qt bridge will use it)"
+        );
         return Ok(());
     }
     let seq = osc52::encode(data);
