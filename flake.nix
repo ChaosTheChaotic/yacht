@@ -31,7 +31,7 @@
         overlays = [ (import rust-overlay) ];
         pkgs = (import nixpkgs) { inherit system overlays; };
 
-        toolchain = pkgs.rust-bin.stable.latest.default.override {
+        toolchain = pkgs.rust-bin.stable.latest.minimal.override {
           extensions = [ "rust-src" ];
         };
         platform = pkgs.makeRustPlatform {
@@ -76,7 +76,11 @@
           qt-bridge = pkgs.callPackage ./nix/qt-bridge.nix { };
         };
         devShells.default = pkgs.mkShell {
-          nativeBuildInputs = [ toolchain ];
+          nativeBuildInputs = [
+            (pkgs.rust-bin.stable.latest.minimal.override {
+              extensions = [ "rust-src" ];
+            })
+          ];
           RUST_SRC_PATH = "${toolchain}/lib/rustlib/src/rust/library";
         };
       }
